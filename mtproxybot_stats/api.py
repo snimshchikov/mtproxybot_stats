@@ -7,7 +7,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -87,10 +87,15 @@ def create_app(
     app = FastAPI(title="MTProxy stats", version="0.1.0")
     auth = [Depends(require_token)]
 
+    @app.get("/", include_in_schema=False)
+    async def root() -> RedirectResponse:
+        return RedirectResponse("/login")
+
     @app.get("/health", summary="Liveness check, no token needed")
     async def health() -> dict[str, bool]:
         return {"ok": True}
 
+    @app.get("/auth", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/login", response_class=HTMLResponse, include_in_schema=False)
     async def login_page() -> str:
         """Static page; it asks for the API token and calls /api/auth/* with it."""

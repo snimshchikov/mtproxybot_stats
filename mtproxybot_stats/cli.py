@@ -7,10 +7,11 @@ from datetime import datetime, timedelta, timezone
 
 import uvicorn
 from pyrogram import Client
+from pyrogram.errors import Unauthorized
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from mtproxybot_stats.api import create_app
-from mtproxybot_stats.auth import WebLogin, start_client
+from mtproxybot_stats.auth import WebLogin, remove_session_files, start_client
 from mtproxybot_stats.backfill import run_backfill
 from mtproxybot_stats.config import Settings
 from mtproxybot_stats.db import init_db, make_engine, make_session_factory
@@ -38,6 +39,8 @@ async def _collect_all(
     for proxy in proxies:
         try:
             msg = await fetch_live_stats(client, settings, proxy)
+        except Unauthorized:
+            raise
         except Exception:
             log.exception("Fetching stats for %r failed", proxy.label)
             failures += 1
@@ -71,6 +74,19 @@ async def collector_loop(
 
         except asyncio.CancelledError:
             raise
+        except Unauthorized as e:
+            # Session revoked/expired: drop it and show the QR code on /login again
+            log.error("Telegram rejected the session (%s): deleting it, log in again", e.ID)
+            if client is not None:
+                try:
+                    await client.stop()
+                except Exception:
+                    pass
+                client = None
+            remove_session_files(settings)
+            login.error = f"Session was rejected by Telegram ({e.ID}). Log in again."
+            backfill_done = False
+            await asyncio.sleep(2)
         except Exception:
             log.exception("Run loop error; will reconnect after pause")
             if client is not None:

@@ -101,7 +101,7 @@ def _qr_svg(data: str) -> str:
     return svg[svg.find("<svg"):]
 
 
-def _remove_session_sqlite(settings: Settings) -> None:
+def remove_session_files(settings: Settings) -> None:
     for suffix in (".session", ".session-journal"):
         path: Path = settings.workdir / f"{settings.session_name}{suffix}"
         if path.is_file():
@@ -113,7 +113,7 @@ async def start_client(settings: Settings, login: WebLogin) -> Client:
     """Same steps as ``Client.start()``, but login goes through :class:`WebLogin`."""
     if settings.reset_session:
         log.warning("TELEGRAM_RESET_SESSION is set: deleting existing session files")
-        _remove_session_sqlite(settings)
+        remove_session_files(settings)
 
     settings.workdir.mkdir(parents=True, exist_ok=True)
     client = Client(
