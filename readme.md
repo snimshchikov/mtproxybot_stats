@@ -33,3 +33,22 @@ GET /api/countries?proxy_tag=...&at=2026-12-05T00:00:00   # latest snapshot at o
 `proxy_tag` is the tag as the bot prints it (`...9647f2c7`). Interactive docs: `/docs`.
 
 The newest message wins: the current day and hour keep growing until they end, so later messages replace earlier partial values.
+
+## Login and deploy (Docker)
+
+Everything that must survive a restart is in `/data`: the Telegram session (`mtproxy_stats.session`) and the SQLite database. Persist that directory; the compose file maps it to `./data`.
+
+1. Put the variables in `.env` (see above). If the account has 2FA, also set `TELEGRAM_PASSWORD`.
+2. First login is interactive. The QR code is printed in the terminal, so you need a TTY:
+   ```
+   docker compose build
+   docker compose run --rm bot
+   ```
+   On your phone: Telegram → Settings → Devices → Link Desktop Device, then scan the QR code. When the log shows `client started` (you also get a message in Saved Messages), stop it with Ctrl+C.
+3. Run it in the background: `docker compose up -d`. Logs: `docker compose logs -f`.
+
+If login breaks (auth key errors), run once with `TELEGRAM_RESET_SESSION=1` to delete the session, log in again, then remove the variable. Otherwise every start deletes the session.
+
+The API is published on `127.0.0.1:8080` only. Put a reverse proxy with TLS in front of it before exposing it, since the token is sent in a header.
+
+Without Docker: `uv run mtproxybot-stats`. Set `TELEGRAM_WORKDIR` and `DATABASE_URL` to choose where the session and database go.
