@@ -7,12 +7,48 @@ from datetime import date, datetime
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from mtproxybot_stats.db import CountryStatRow, DailyStatRow, HourlyStatRow, ProxyRow
 
 _bearer = HTTPBearer(auto_error=False)
+
+TAG = "Proxy tag as the bot prints it, e.g. `...9647f2c7`"
+AS_OF = "UTC time of the bot message this value comes from"
+
+
+class Proxy(BaseModel):
+    proxy_tag: str = Field(description=TAG)
+    endpoint: str | None = Field(description="host:port, e.g. `tg-proxy.link:443`")
+    last_day_utc: date | None = Field(description="Latest day with daily stats")
+
+
+class DailyStat(BaseModel):
+    proxy_tag: str = Field(description=TAG)
+    day_utc: date
+    connections: int = Field(
+        description="Count the bot reports for the day; partial for the current day"
+    )
+    as_of: datetime = Field(description=AS_OF)
+
+
+class HourlyStat(BaseModel):
+    proxy_tag: str = Field(description=TAG)
+    day_utc: date
+    slot: str = Field(description="UTC hour, `HH:00-HH:59`")
+    connections: int = Field(description="Partial while the hour is in progress")
+    as_of: datetime = Field(description=AS_OF)
+
+
+class CountryStat(BaseModel):
+    proxy_tag: str = Field(description=TAG)
+    as_of: datetime = Field(description="UTC time of this snapshot")
+    rank: int = Field(description="1..10")
+    country: str = Field(description="ISO 3166-1 alpha-2 code")
+    connections: int = Field(description="Users over the 7 days before `as_of`")
+    percent: int = Field(description="Share of all users, rounded")
 
 
 def create_app(session_factory: async_sessionmaker, api_token: str) -> FastAPI:
@@ -31,12 +67,12 @@ def create_app(session_factory: async_sessionmaker, api_token: str) -> FastAPI:
     app = FastAPI(title="MTProxy stats", version="0.1.0")
     auth = [Depends(require_token)]
 
-    @app.get("/health")
-    async def health() -> dict:
+    @app.get("/health", summary="Liveness check, no token needed")
+    async def health() -> dict[str, bool]:
         return {"ok": True}
 
     @app.get("/api/proxies", dependencies=auth)
-    async def proxies() -> list[dict]:
+    async def proxies() -> list[Proxy]:
         """Known proxies with their latest day."""
         async with session_factory() as s:
             tags = (
@@ -55,10 +91,11 @@ def create_app(session_factory: async_sessionmaker, api_token: str) -> FastAPI:
 
     @app.get("/api/daily", dependencies=auth)
     async def daily(
-        proxy_tag: str | None = None,
+        proxy_tag: str | None = Query(None, description=TAG),
         date_from: date | None = Query(None, alias="from"),
         date_to: date | None = Query(None, alias="to"),
-    ) -> list[dict]:
+    ) -> list[DailyStat]:
+        """Daily counts, oldest first. `from`/`to` are inclusive UTC days."""
         q = select(DailyStatRow).order_by(DailyStatRow.proxy_tag, DailyStatRow.day_utc)
         if proxy_tag:
             q = q.where(DailyStatRow.proxy_tag == proxy_tag)
@@ -80,10 +117,11 @@ def create_app(session_factory: async_sessionmaker, api_token: str) -> FastAPI:
 
     @app.get("/api/hourly", dependencies=auth)
     async def hourly(
-        proxy_tag: str | None = None,
+        proxy_tag: str | None = Query(None, description=TAG),
         date_from: date | None = Query(None, alias="from"),
         date_to: date | None = Query(None, alias="to"),
-    ) -> list[dict]:
+    ) -> list[HourlyStat]:
+        """Hourly counts, oldest first. `from`/`to` are inclusive UTC days."""
         q = select(HourlyStatRow).order_by(
             HourlyStatRow.proxy_tag, HourlyStatRow.day_utc, HourlyStatRow.slot_label
         )
@@ -108,11 +146,11 @@ def create_app(session_factory: async_sessionmaker, api_token: str) -> FastAPI:
 
     @app.get("/api/countries", dependencies=auth)
     async def countries(
-        proxy_tag: str | None = None,
+        proxy_tag: str | None = Query(None, description=TAG),
         at: datetime | None = Query(
             None, description="Snapshot at or before this time; latest if omitted"
         ),
-    ) -> list[dict]:
+    ) -> list[CountryStat]:
         """Top countries over the last week, one snapshot per proxy."""
         snap = select(
             CountryStatRow.proxy_tag,

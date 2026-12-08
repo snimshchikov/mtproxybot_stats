@@ -1,0 +1,542 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "MTProxy stats",
+    "version": "0.1.0",
+    "description": "Stats of MTProto proxies collected from @MTProxybot. Auth: header Authorization: Bearer <API_TOKEN> on every /api route. All dates and times are UTC."
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Liveness check, no token needed",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "type": "object",
+                  "title": "Response Health Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/proxies": {
+      "get": {
+        "summary": "Proxies",
+        "description": "Known proxies with their latest day.",
+        "operationId": "proxies_api_proxies_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Proxy"
+                  },
+                  "type": "array",
+                  "title": "Response Proxies Api Proxies Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/daily": {
+      "get": {
+        "summary": "Daily",
+        "description": "Daily counts, oldest first. `from`/`to` are inclusive UTC days.",
+        "operationId": "daily_api_daily_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "proxy_tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Proxy tag as the bot prints it, e.g. `...9647f2c7`",
+              "title": "Proxy Tag"
+            },
+            "description": "Proxy tag as the bot prints it, e.g. `...9647f2c7`"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DailyStat"
+                  },
+                  "title": "Response Daily Api Daily Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hourly": {
+      "get": {
+        "summary": "Hourly",
+        "description": "Hourly counts, oldest first. `from`/`to` are inclusive UTC days.",
+        "operationId": "hourly_api_hourly_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "proxy_tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Proxy tag as the bot prints it, e.g. `...9647f2c7`",
+              "title": "Proxy Tag"
+            },
+            "description": "Proxy tag as the bot prints it, e.g. `...9647f2c7`"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HourlyStat"
+                  },
+                  "title": "Response Hourly Api Hourly Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/countries": {
+      "get": {
+        "summary": "Countries",
+        "description": "Top countries over the last week, one snapshot per proxy.",
+        "operationId": "countries_api_countries_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "proxy_tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Proxy tag as the bot prints it, e.g. `...9647f2c7`",
+              "title": "Proxy Tag"
+            },
+            "description": "Proxy tag as the bot prints it, e.g. `...9647f2c7`"
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Snapshot at or before this time; latest if omitted",
+              "title": "At"
+            },
+            "description": "Snapshot at or before this time; latest if omitted"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CountryStat"
+                  },
+                  "title": "Response Countries Api Countries Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CountryStat": {
+        "properties": {
+          "proxy_tag": {
+            "type": "string",
+            "title": "Proxy Tag",
+            "description": "Proxy tag as the bot prints it, e.g. `...9647f2c7`"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of",
+            "description": "UTC time of this snapshot"
+          },
+          "rank": {
+            "type": "integer",
+            "title": "Rank",
+            "description": "1..10"
+          },
+          "country": {
+            "type": "string",
+            "title": "Country",
+            "description": "ISO 3166-1 alpha-2 code"
+          },
+          "connections": {
+            "type": "integer",
+            "title": "Connections",
+            "description": "Users over the 7 days before `as_of`"
+          },
+          "percent": {
+            "type": "integer",
+            "title": "Percent",
+            "description": "Share of all users, rounded"
+          }
+        },
+        "type": "object",
+        "required": [
+          "proxy_tag",
+          "as_of",
+          "rank",
+          "country",
+          "connections",
+          "percent"
+        ],
+        "title": "CountryStat"
+      },
+      "DailyStat": {
+        "properties": {
+          "proxy_tag": {
+            "type": "string",
+            "title": "Proxy Tag",
+            "description": "Proxy tag as the bot prints it, e.g. `...9647f2c7`"
+          },
+          "day_utc": {
+            "type": "string",
+            "format": "date",
+            "title": "Day Utc"
+          },
+          "connections": {
+            "type": "integer",
+            "title": "Connections",
+            "description": "Count the bot reports for the day; partial for the current day"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of",
+            "description": "UTC time of the bot message this value comes from"
+          }
+        },
+        "type": "object",
+        "required": [
+          "proxy_tag",
+          "day_utc",
+          "connections",
+          "as_of"
+        ],
+        "title": "DailyStat"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HourlyStat": {
+        "properties": {
+          "proxy_tag": {
+            "type": "string",
+            "title": "Proxy Tag",
+            "description": "Proxy tag as the bot prints it, e.g. `...9647f2c7`"
+          },
+          "day_utc": {
+            "type": "string",
+            "format": "date",
+            "title": "Day Utc"
+          },
+          "slot": {
+            "type": "string",
+            "title": "Slot",
+            "description": "UTC hour, `HH:00-HH:59`"
+          },
+          "connections": {
+            "type": "integer",
+            "title": "Connections",
+            "description": "Partial while the hour is in progress"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "title": "As Of",
+            "description": "UTC time of the bot message this value comes from"
+          }
+        },
+        "type": "object",
+        "required": [
+          "proxy_tag",
+          "day_utc",
+          "slot",
+          "connections",
+          "as_of"
+        ],
+        "title": "HourlyStat"
+      },
+      "Proxy": {
+        "properties": {
+          "proxy_tag": {
+            "type": "string",
+            "title": "Proxy Tag",
+            "description": "Proxy tag as the bot prints it, e.g. `...9647f2c7`"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint",
+            "description": "host:port, e.g. `tg-proxy.link:443`"
+          },
+          "last_day_utc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day Utc",
+            "description": "Latest day with daily stats"
+          }
+        },
+        "type": "object",
+        "required": [
+          "proxy_tag",
+          "endpoint",
+          "last_day_utc"
+        ],
+        "title": "Proxy"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}
