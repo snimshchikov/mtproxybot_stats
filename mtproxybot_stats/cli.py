@@ -10,7 +10,7 @@ from pyrogram import Client
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from mtproxybot_stats.api import create_app
-from mtproxybot_stats.auth import start_client
+from mtproxybot_stats.auth import WebLogin, start_client
 from mtproxybot_stats.backfill import run_backfill
 from mtproxybot_stats.config import Settings
 from mtproxybot_stats.db import init_db, make_engine, make_session_factory
@@ -51,14 +51,16 @@ async def _collect_all(
         raise RuntimeError("Fetching stats failed for every proxy")
 
 
-async def collector_loop(settings: Settings, session_factory: async_sessionmaker) -> None:
+async def collector_loop(
+    settings: Settings, session_factory: async_sessionmaker, login: WebLogin
+) -> None:
     client: Client | None = None
     backfill_done = False
 
     while True:
         try:
             if client is None:
-                client = await start_client(settings)
+                client = await start_client(settings, login)
             if not backfill_done:
                 await run_backfill(client, session_factory, settings)
                 backfill_done = True
@@ -86,9 +88,10 @@ async def run() -> None:
     session_factory = make_session_factory(engine)
     log.info("Proxies from env: %s", ", ".join(p.label for p in settings.proxies))
 
-    tasks = [collector_loop(settings, session_factory)]
+    login = WebLogin()
+    tasks = [collector_loop(settings, session_factory, login)]
     if settings.api_token:
-        app = create_app(session_factory, settings.api_token)
+        app = create_app(session_factory, settings.api_token, login)
         server = uvicorn.Server(
             uvicorn.Config(
                 app, host=settings.api_host, port=settings.api_port, log_level="info"

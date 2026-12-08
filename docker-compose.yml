@@ -13,6 +13,3 @@ services:
       - ./data:/data
     ports:
       - "127.0.0.1:8080:8080"
-    # Needed only for the first QR login (`docker compose run --rm bot`)
-    stdin_open: true
-    tty: true

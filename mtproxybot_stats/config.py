@@ -61,7 +61,6 @@ class Settings:
     api_id: int
     api_hash: str
     session_name: str
-    telegram_2fa_password: str | None
     database_url: str
     mtproxy_bot: str
     proxies: tuple[ProxySpec, ...]
@@ -89,8 +88,6 @@ class Settings:
             api_id=api_id,
             api_hash=api_hash,
             session_name=os.environ.get("TELEGRAM_SESSION_NAME", "mtproxy_stats"),
-            telegram_2fa_password=os.environ.get("TELEGRAM_PASSWORD")
-            or os.environ.get("TELEGRAM_2FA_PASSWORD"),
             database_url=os.environ.get(
                 "DATABASE_URL", "sqlite+aiosqlite:///./mtproxybot_stats.db"
             ),

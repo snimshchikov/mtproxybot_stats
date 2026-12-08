@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import secrets
 from datetime import date, datetime
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi.responses import HTMLResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from mtproxybot_stats.auth import WebLogin
 from mtproxybot_stats.db import CountryStatRow, DailyStatRow, HourlyStatRow, ProxyRow
 
 _bearer = HTTPBearer(auto_error=False)
@@ -51,7 +54,24 @@ class CountryStat(BaseModel):
     percent: int = Field(description="Share of all users, rounded")
 
 
-def create_app(session_factory: async_sessionmaker, api_token: str) -> FastAPI:
+class LoginStatus(BaseModel):
+    state: str = Field(description="starting | qr | password | authorized")
+    qr_svg: str | None = Field(description="QR code to scan, SVG markup (state=qr)")
+    password_hint: str | None = Field(description="2FA hint (state=password)")
+    user: str | None = Field(description="Logged-in account (state=authorized)")
+    error: str | None = Field(description="Last login error, e.g. wrong password")
+
+
+class PasswordIn(BaseModel):
+    password: str
+
+
+_LOGIN_PAGE = (Path(__file__).parent / "login.html").read_text(encoding="utf-8")
+
+
+def create_app(
+    session_factory: async_sessionmaker, api_token: str, login: WebLogin | None = None
+) -> FastAPI:
     def require_token(
         creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
     ) -> None:
@@ -70,6 +90,28 @@ def create_app(session_factory: async_sessionmaker, api_token: str) -> FastAPI:
     @app.get("/health", summary="Liveness check, no token needed")
     async def health() -> dict[str, bool]:
         return {"ok": True}
+
+    @app.get("/login", response_class=HTMLResponse, include_in_schema=False)
+    async def login_page() -> str:
+        """Static page; it asks for the API token and calls /api/auth/* with it."""
+        return _LOGIN_PAGE
+
+    @app.get("/api/auth/status", dependencies=auth, tags=["login"])
+    async def auth_status() -> LoginStatus:
+        """Telegram login state of the userbot."""
+        if login is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Login is not available")
+        return LoginStatus(**login.status())
+
+    @app.post("/api/auth/password", dependencies=auth, tags=["login"])
+    async def auth_password(body: PasswordIn) -> LoginStatus:
+        """Send the 2FA password (state=password). It is used once and not stored."""
+        if login is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Login is not available")
+        err = await login.submit_password(body.password)
+        if err:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, err)
+        return LoginStatus(**login.status())
 
     @app.get("/api/proxies", dependencies=auth)
     async def proxies() -> list[Proxy]:

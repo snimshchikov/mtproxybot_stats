@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>MTProxy stats: Telegram login</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { max-width: 26rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.45; }
+  h1 { font-size: 1.25rem; }
+  input, button { font: inherit; padding: .5rem .7rem; border-radius: .4rem; }
+  input { width: 100%; box-sizing: border-box; margin: .3rem 0 .6rem; border: 1px solid #8888; }
+  button { border: 0; background: #2481cc; color: #fff; cursor: pointer; }
+  .qr { background: #fff; padding: .8rem; border-radius: .6rem; width: 16rem; }
+  .qr svg { width: 100%; height: auto; display: block; }
+  .muted { opacity: .7; font-size: .9rem; }
+  .err { color: #d33; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Telegram login</h1>
+
+<form id="tokenForm" hidden>
+  <label>API token<input id="token" type="password" autocomplete="off" required></label>
+  <button>Continue</button>
+</form>
+
+<div id="main" hidden>
+  <p id="stateText">Loading…</p>
+
+  <div id="qrBox" hidden>
+    <div class="qr" id="qr"></div>
+    <p class="muted">Telegram on your phone → Settings → Devices → Link Desktop Device, then scan.
+      The code refreshes by itself.</p>
+  </div>
+
+  <form id="pwForm" hidden>
+    <label>Two-step verification password
+      <input id="pw" type="password" autocomplete="current-password" required></label>
+    <p class="muted" id="hint"></p>
+    <button>Log in</button>
+    <p class="muted">Sent once to the bot and not stored.</p>
+  </form>
+
+  <p class="err" id="err"></p>
+  <p class="muted"><a href="#" id="forget">Forget token</a></p>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let token = sessionStorage.getItem("apiToken");
+let timer = null;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {
+    ...opts,
+    headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+  });
+  if (r.status === 401) { forget(); throw new Error("Wrong API token"); }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.detail || r.statusText);
+  return body;
+}
+
+function forget() {
+  sessionStorage.removeItem("apiToken");
+  token = null;
+  clearTimeout(timer);
+  $("main").hidden = true;
+  $("tokenForm").hidden = false;
+}
+
+const TEXT = {
+  starting: "Connecting to Telegram…",
+  qr: "Scan this QR code with the Telegram account that owns the proxies.",
+  password: "QR code accepted. Enter your two-step verification password.",
+  authorized: "Logged in. The bot is collecting stats; you can close this page.",
+};
+
+async function poll() {
+  try {
+    const s = await api("/api/auth/status");
+    $("stateText").textContent = TEXT[s.state] || s.state;
+    if (s.state === "authorized" && s.user) $("stateText").textContent += " Account: " + s.user;
+    $("qrBox").hidden = s.state !== "qr";
+    if (s.qr_svg) $("qr").innerHTML = s.qr_svg;
+    const wasHidden = $("pwForm").hidden;
+    $("pwForm").hidden = s.state !== "password";
+    if (wasHidden && !$("pwForm").hidden) $("pw").focus();
+    $("hint").textContent = s.password_hint ? "Hint: " + s.password_hint : "";
+    $("err").textContent = s.error || "";
+  } catch (e) {
+    $("err").textContent = e.message;
+  }
+  if (token) timer = setTimeout(poll, 2000);
+}
+
+function start() {
+  $("tokenForm").hidden = true;
+  $("main").hidden = false;
+  poll();
+}
+
+$("tokenForm").onsubmit = (e) => {
+  e.preventDefault();
+  token = $("token").value.trim();
+  sessionStorage.setItem("apiToken", token);
+  $("token").value = "";
+  start();
+};
+
+$("pwForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const btn = e.submitter; btn.disabled = true;
+  try {
+    await api("/api/auth/password", { method: "POST", body: JSON.stringify({ password: $("pw").value }) });
+    $("err").textContent = "";
+  } catch (err) {
+    $("err").textContent = err.message;
+  } finally {
+    $("pw").value = ""; btn.disabled = false;
+  }
+};
+
+$("forget").onclick = (e) => { e.preventDefault(); forget(); };
+
+token ? start() : forget();
+</script>
+</body>
+</html>

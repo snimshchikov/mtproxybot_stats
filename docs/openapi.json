@@ -28,6 +28,80 @@
         }
       }
     },
+    "/api/auth/status": {
+      "get": {
+        "tags": [
+          "login"
+        ],
+        "summary": "Auth Status",
+        "description": "Telegram login state of the userbot.",
+        "operationId": "auth_status_api_auth_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/auth/password": {
+      "post": {
+        "tags": [
+          "login"
+        ],
+        "summary": "Auth Password",
+        "description": "Send the 2FA password (state=password). It is used once and not stored.",
+        "operationId": "auth_password_api_auth_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/proxies": {
       "get": {
         "summary": "Proxies",
@@ -449,6 +523,85 @@
           "as_of"
         ],
         "title": "HourlyStat"
+      },
+      "LoginStatus": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "title": "State",
+            "description": "starting | qr | password | authorized"
+          },
+          "qr_svg": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qr Svg",
+            "description": "QR code to scan, SVG markup (state=qr)"
+          },
+          "password_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password Hint",
+            "description": "2FA hint (state=password)"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User",
+            "description": "Logged-in account (state=authorized)"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "Last login error, e.g. wrong password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "qr_svg",
+          "password_hint",
+          "user",
+          "error"
+        ],
+        "title": "LoginStatus"
+      },
+      "PasswordIn": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "title": "PasswordIn"
       },
       "Proxy": {
         "properties": {
