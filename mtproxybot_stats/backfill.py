@@ -35,7 +35,7 @@ async def _import_message(
     if not parsed:
         log.warning("Could not parse stats message id=%s", m.id)
         return False
-    if settings.proxy_for(parsed.proxy_tag, parsed.endpoint) is None:
+    if not settings.wants(parsed.proxy_tag, parsed.endpoint):
         log.debug("Skipping stats of proxy %s (not in env)", parsed.proxy_tag)
         return False
     async with session_factory() as session:

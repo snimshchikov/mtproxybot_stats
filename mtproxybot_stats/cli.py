@@ -14,7 +14,7 @@ from mtproxybot_stats.auth import WebLogin, start_client
 from mtproxybot_stats.backfill import run_backfill
 from mtproxybot_stats.config import Settings
 from mtproxybot_stats.db import init_db, make_engine, make_session_factory
-from mtproxybot_stats.fetch import fetch_live_stats
+from mtproxybot_stats.fetch import fetch_live_stats, list_proxies
 from mtproxybot_stats.merge import merge_parsed_into_db
 from mtproxybot_stats.parse_stats import message_timestamp_utc, parse_stats_message
 
@@ -33,8 +33,9 @@ async def _collect_all(
     client: Client, session_factory: async_sessionmaker, settings: Settings
 ) -> None:
     """Fetch live stats for every proxy in env. Raises only if all of them failed."""
+    proxies = settings.proxies or await list_proxies(client, settings)
     failures = 0
-    for proxy in settings.proxies:
+    for proxy in proxies:
         try:
             msg = await fetch_live_stats(client, settings, proxy)
         except Exception:
@@ -47,7 +48,7 @@ async def _collect_all(
                 await merge_parsed_into_db(session, parsed, msg)
         else:
             log.warning("Could not parse stats message id=%s", msg.id)
-    if failures == len(settings.proxies):
+    if failures == len(proxies):
         raise RuntimeError("Fetching stats failed for every proxy")
 
 
@@ -86,7 +87,10 @@ async def run() -> None:
     engine = make_engine(settings.database_url)
     await init_db(engine)
     session_factory = make_session_factory(engine)
-    log.info("Proxies from env: %s", ", ".join(p.label for p in settings.proxies))
+    log.info(
+        "Proxies: %s",
+        ", ".join(p.label for p in settings.proxies) or "all from /myproxies",
+    )
 
     login = WebLogin()
     tasks = [collector_loop(settings, session_factory, login)]

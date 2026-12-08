@@ -31,6 +31,29 @@ def _markup_has_button_text(message: Message, text: str) -> bool:
     return False
 
 
+def _button_texts(message: Message) -> list[str]:
+    rm = message.reply_markup
+    if not rm or not getattr(rm, "inline_keyboard", None):
+        return []
+    return [btn.text for row in rm.inline_keyboard for btn in row]
+
+
+def _is_proxy_button(text: str) -> bool:
+    spec = ProxySpec.from_label(text)
+    return bool(spec.tag or (spec.host and "." in spec.host))
+
+
+def _find_button(message: Message, proxy: ProxySpec) -> str:
+    texts = [t for t in _button_texts(message) if _is_proxy_button(t)]
+    found = [t for t in texts if proxy.matches_button(t)]
+    if len(found) == 1:
+        return found[0]
+    what = "No" if not found else "More than one"
+    raise ValueError(
+        f"{what} /myproxies button matches {proxy.label!r}; buttons: {texts}"
+    )
+
+
 def _is_stats_of(m: Message | None, proxy: ProxySpec) -> bool:
     if not m or not m.text or "Stats for proxy" not in m.text:
         return False
@@ -106,8 +129,9 @@ async def fetch_live_stats(
     sent = await client.send_message(bot, "/myproxies")
 
     proxies_view = await _wait_new_reply_keyboard_message(client, settings, sent.id)
-    log.info("Choosing proxy button %r", proxy.label)
-    await proxies_view.click(proxy.label)
+    button = _find_button(proxies_view, proxy)
+    log.info("Choosing proxy button %r", button)
+    await proxies_view.click(button)
 
     detail = await _wait_until_stats_button(client, settings, proxies_view.id)
     log.info("Opening Stats")
@@ -116,3 +140,12 @@ async def fetch_live_stats(
     stats_msg = await _wait_stats_payload(client, settings, proxy, detail.id)
     log.info("Got stats message id=%s for %r", stats_msg.id, proxy.label)
     return stats_msg
+
+
+async def list_proxies(client: Client, settings: Settings) -> tuple[ProxySpec, ...]:
+    """All proxies of the account, as buttons of /myproxies."""
+    sent = await client.send_message(settings.mtproxy_bot, "/myproxies")
+    view = await _wait_new_reply_keyboard_message(client, settings, sent.id)
+    labels = [t for t in _button_texts(view) if _is_proxy_button(t)]
+    log.info("Proxies in /myproxies: %s", labels)
+    return tuple(ProxySpec.from_label(t) for t in labels)

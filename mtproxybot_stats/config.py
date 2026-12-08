@@ -20,9 +20,11 @@ _HEX_TAG_RE = re.compile(r"^[0-9a-fA-F]{8,}$")
 
 @dataclass(frozen=True, slots=True)
 class ProxySpec:
-    """One proxy from env: the exact button label shown by /myproxies.
+    """One proxy from env, or one button of /myproxies.
 
-    Label looks like ``tg-proxy.link b924f0c45696da9c129275309647f2c7``.
+    Button labels look like ``tg-proxy.link b924f0c45696da9c129275309647f2c7``.
+    In env any of these is enough: the full label, the host (``tg-proxy.link``),
+    or the host and/or part of the tag (start or end, at least 8 hex chars).
     """
 
     label: str
@@ -31,7 +33,7 @@ class ProxySpec:
 
     @staticmethod
     def from_label(label: str) -> ProxySpec:
-        parts = label.split()
+        parts = label.replace("…", "").replace("...", "").split()
         tag = parts[-1].lower() if parts and _HEX_TAG_RE.match(parts[-1]) else None
         host_part = parts[0] if parts and (tag is None or len(parts) > 1) else None
         host = host_part.split(":")[0].lower() if host_part else None
@@ -44,6 +46,21 @@ class ProxySpec:
             return self.tag.endswith(short)
         ep_host = endpoint.split(":")[0].strip().lower()
         return bool(self.host and ep_host and self.host == ep_host)
+
+    def matches_button(self, button_text: str) -> bool:
+        if button_text.strip() == self.label:
+            return True
+        btn = ProxySpec.from_label(button_text)
+        if not btn.host and not btn.tag:
+            return False
+        if self.host and btn.host and self.host != btn.host:
+            return False
+        if self.tag and btn.tag:
+            a, b = self.tag, btn.tag
+            return a == b or a.startswith(b) or b.startswith(a) or b.endswith(a)
+        if self.tag:  # button without tag can't confirm it
+            return False
+        return bool(self.host and btn.host)
 
 
 def _parse_proxies() -> tuple[ProxySpec, ...]:
@@ -71,6 +88,14 @@ class Settings:
     api_token: str | None
     api_host: str
     api_port: int
+
+    @property
+    def all_proxies(self) -> bool:
+        return not self.proxies
+
+    def wants(self, msg_tag: str, endpoint: str) -> bool:
+        """Whether stats of this proxy should be stored."""
+        return self.all_proxies or self.proxy_for(msg_tag, endpoint) is not None
 
     def proxy_for(self, msg_tag: str, endpoint: str) -> ProxySpec | None:
         for p in self.proxies:

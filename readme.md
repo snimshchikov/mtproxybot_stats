@@ -9,14 +9,14 @@ On start it scans the chat with the bot backwards and imports every past stats m
 | Variable | Required | Meaning |
 |---|---|---|
 | `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | yes | from my.telegram.org |
-| `MTPROXY_PROXIES` | yes | proxy button labels exactly as `/myproxies` shows them, separated by `,` `;` or newlines, e.g. `tg-proxy.link b924f0c4...9647f2c7, tele-connect.app 1a2b...6306eac1`. `MTPROXY_PROXY_LABEL` (one proxy) still works. |
+| `MTPROXY_PROXIES` | no | empty or `*`: every proxy listed by `/myproxies`. Otherwise a list separated by `,` `;` or newlines; each item is a host (`tg-proxy.link`), a button label, or part of the tag (start or end, 8+ hex chars, e.g. `6306eac1`). `MTPROXY_PROXY_LABEL` (one proxy) still works. |
 | `API_TOKEN` | yes | bearer token for the API and the login page; without it both are off |
 | `API_HOST` / `API_PORT` | no | default `127.0.0.1` / `8080` |
 | `BACKFILL_MAX_MESSAGES` | no | most history messages scanned per start (default 20000); the scan continues on the next start |
 | `DATABASE_URL` | no | default `sqlite+aiosqlite:///./mtproxybot_stats.db` |
 | `TELEGRAM_WORKDIR`, `TELEGRAM_SESSION_NAME`, `TELEGRAM_IPV6`, `TELEGRAM_RESET_SESSION`, `MTPROXY_BOT_USERNAME` | no | |
 
-A stats message (`Stats for proxy with tag ...9647f2c7`) is matched to a proxy when its short tag is the end of the hex tag in the label. If the label has no hex tag, it is matched by host.
+A stats message (`Stats for proxy with tag ...9647f2c7`) is matched by the end of the tag, or by host when no tag is given.
 
 ## API
 
