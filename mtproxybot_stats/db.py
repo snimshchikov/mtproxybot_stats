@@ -11,6 +11,13 @@ class Base(DeclarativeBase, AsyncAttrs):
     pass
 
 
+class ProxyRow(Base):
+    __tablename__ = "proxy"
+
+    proxy_tag: Mapped[str] = mapped_column(String(256), primary_key=True)
+    endpoint: Mapped[str] = mapped_column(String(256))
+
+
 class DailyStatRow(Base):
     __tablename__ = "daily_stat"
     __table_args__ = (

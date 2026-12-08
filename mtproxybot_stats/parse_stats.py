@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 
 @dataclass(frozen=True, slots=True)
@@ -10,8 +10,8 @@ class ParsedStats:
     proxy_tag: str
     endpoint: str
     daily: dict[date, int]
-    hourly: dict[str, int]
-    hourly_day_utc: date
+    # (day_utc, "HH:MM-HH:MM") -> connections; slots may span midnight
+    hourly: dict[tuple[date, str], int]
     countries: list[tuple[int, str, int, int]]
     raw_footer: str | None
 
@@ -26,7 +26,14 @@ def _ensure_utc(dt: datetime) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
-def parse_stats_message(text: str | None) -> ParsedStats | None:
+def parse_stats_message(
+    text: str | None, sent_at: datetime | None = None
+) -> ParsedStats | None:
+    """Parse an MTProxybot stats message.
+
+    ``sent_at`` (message time, UTC) anchors hourly slots to a calendar day; the bot
+    lists hours newest-first with no date, and the list can cross midnight.
+    """
     if not text or "Stats for proxy" not in text or "Daily stats:" not in text:
         return None
 
@@ -50,9 +57,9 @@ def parse_stats_message(text: str | None) -> ParsedStats | None:
         break
 
     daily: dict[date, int] = {}
-    hourly: dict[str, int] = {}
+    hourly_raw: list[tuple[str, int]] = []
     countries: list[tuple[int, str, int, int]] = []
-    hourly_day: date | None = None
+    latest_day: date | None = None
     section: str | None = None
     raw_footer: str | None = None
     footer_markers = (
@@ -89,13 +96,13 @@ def parse_stats_message(text: str | None) -> ParsedStats | None:
             if m:
                 d = date.fromisoformat(m.group(1))
                 daily[d] = _norm_int(m.group(2))
-                if hourly_day is None:
-                    hourly_day = d
+                if latest_day is None:
+                    latest_day = d
 
         elif section == "hourly":
             m = hourly_line_re.match(line.strip())
             if m:
-                hourly[m.group(1)] = _norm_int(m.group(2))
+                hourly_raw.append((m.group(1), _norm_int(m.group(2))))
 
         elif section == "countries":
             m = country_line_re.match(line)
@@ -109,15 +116,32 @@ def parse_stats_message(text: str | None) -> ParsedStats | None:
                     )
                 )
 
-    if hourly_day is None:
+    if latest_day is None:
         return None
+
+    hourly: dict[tuple[date, str], int] = {}
+    if hourly_raw:
+        first_hour = int(hourly_raw[0][0][:2])
+        if sent_at is not None:
+            sent = _ensure_utc(sent_at)
+            day = sent.date()
+            if first_hour > sent.hour:
+                day -= timedelta(days=1)
+        else:
+            day = latest_day
+        prev_hour = first_hour
+        for slot, val in hourly_raw:
+            hour = int(slot[:2])
+            if hour > prev_hour:  # wrapped past midnight going backwards
+                day -= timedelta(days=1)
+            prev_hour = hour
+            hourly[(day, slot)] = val
 
     return ParsedStats(
         proxy_tag=proxy_tag,
         endpoint=endpoint,
         daily=daily,
         hourly=hourly,
-        hourly_day_utc=hourly_day,
         countries=countries,
         raw_footer=raw_footer,
     )

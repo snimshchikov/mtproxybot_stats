@@ -5,15 +5,18 @@ import logging
 import sys
 from datetime import datetime, timedelta, timezone
 
+import uvicorn
 from pyrogram import Client
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from mtproxybot_stats.api import create_app
 from mtproxybot_stats.auth import start_client
 from mtproxybot_stats.backfill import run_backfill
 from mtproxybot_stats.config import Settings
 from mtproxybot_stats.db import init_db, make_engine, make_session_factory
 from mtproxybot_stats.fetch import fetch_live_stats
 from mtproxybot_stats.merge import merge_parsed_into_db
-from mtproxybot_stats.parse_stats import parse_stats_message
+from mtproxybot_stats.parse_stats import message_timestamp_utc, parse_stats_message
 
 log = logging.getLogger(__name__)
 
@@ -26,12 +29,29 @@ async def _sleep_until_next_hour_utc() -> None:
     await asyncio.sleep(delay)
 
 
-async def run() -> None:
-    settings = Settings.from_env()
-    engine = make_engine(settings.database_url)
-    await init_db(engine)
-    session_factory = make_session_factory(engine)
+async def _collect_all(
+    client: Client, session_factory: async_sessionmaker, settings: Settings
+) -> None:
+    """Fetch live stats for every proxy in env. Raises only if all of them failed."""
+    failures = 0
+    for proxy in settings.proxies:
+        try:
+            msg = await fetch_live_stats(client, settings, proxy)
+        except Exception:
+            log.exception("Fetching stats for %r failed", proxy.label)
+            failures += 1
+            continue
+        parsed = parse_stats_message(msg.text, message_timestamp_utc(msg))
+        if parsed:
+            async with session_factory() as session:
+                await merge_parsed_into_db(session, parsed, msg)
+        else:
+            log.warning("Could not parse stats message id=%s", msg.id)
+    if failures == len(settings.proxies):
+        raise RuntimeError("Fetching stats failed for every proxy")
 
+
+async def collector_loop(settings: Settings, session_factory: async_sessionmaker) -> None:
     client: Client | None = None
     backfill_done = False
 
@@ -39,23 +59,14 @@ async def run() -> None:
         try:
             if client is None:
                 client = await start_client(settings)
-                if not backfill_done:
-                    await run_backfill(client, session_factory, settings)
-                    backfill_done = True
+            if not backfill_done:
+                await run_backfill(client, session_factory, settings)
+                backfill_done = True
 
-            stats_msg = await fetch_live_stats(client, settings)
-            parsed = parse_stats_message(stats_msg.text)
-            if parsed:
-                async with session_factory() as session:
-                    await merge_parsed_into_db(session, parsed, stats_msg)
-            else:
-                log.warning("Could not parse stats message id=%s", stats_msg.id)
-
+            await _collect_all(client, session_factory, settings)
             await _sleep_until_next_hour_utc()
 
         except asyncio.CancelledError:
-            raise
-        except KeyboardInterrupt:
             raise
         except Exception:
             log.exception("Run loop error; will reconnect after pause")
@@ -66,6 +77,28 @@ async def run() -> None:
                     pass
                 client = None
             await asyncio.sleep(20)
+
+
+async def run() -> None:
+    settings = Settings.from_env()
+    engine = make_engine(settings.database_url)
+    await init_db(engine)
+    session_factory = make_session_factory(engine)
+    log.info("Proxies from env: %s", ", ".join(p.label for p in settings.proxies))
+
+    tasks = [collector_loop(settings, session_factory)]
+    if settings.api_token:
+        app = create_app(session_factory, settings.api_token)
+        server = uvicorn.Server(
+            uvicorn.Config(
+                app, host=settings.api_host, port=settings.api_port, log_level="info"
+            )
+        )
+        tasks.append(server.serve())
+    else:
+        log.warning("API_TOKEN is not set: HTTP API is disabled")
+
+    await asyncio.gather(*tasks)
 
 
 def main() -> None:

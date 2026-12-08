@@ -1,78 +1,55 @@
 from __future__ import annotations
 
-import asyncio
 import logging
+from pathlib import Path
 
-from pyrogram import Client, raw
-from pyrogram.errors import AuthTokenExpired, SessionPasswordNeeded
+from pyrogram import Client
 
 from mtproxybot_stats.config import Settings
 
 log = logging.getLogger(__name__)
 
 
-async def authorize_qr_file_and_terminal(client: Client, settings: Settings):
-    from pyrogram.qrlogin import QRLogin
-    from qrcode import QRCode
-
-    qr_login = QRLogin(client, [])
-    await qr_login.recreate()
-
-    while True:
-        try:
-            qr = QRCode(version=1)
-            qr.add_data(qr_login.url)
-            img = qr.make_image(fill_color="black", back_color="white")
-            img.save(settings.qr_image_path)
-            print(
-                f"QR saved to {settings.qr_image_path}\n"
-                f"Login link: {qr_login.url}\n"
-                "Scan in Telegram: Settings → Devices → Link Desktop Device.\n",
-                flush=True,
-            )
-            qr.print_ascii(tty=True)
-
-            signed_in = await qr_login.wait()
-            if signed_in:
-                log.info("Signed in as %s", signed_in.id)
-                return
-        except asyncio.TimeoutError:
-            log.info("QR token timeout, refreshing")
-            await qr_login.recreate()
-        except AuthTokenExpired:
-            log.info("QR token expired, refreshing")
-            await qr_login.recreate()
-        except SessionPasswordNeeded:
-            pwd = settings.telegram_2fa_password
-            if not pwd:
-                raise RuntimeError(
-                    "Two-step verification enabled. Set TELEGRAM_PASSWORD in the environment."
-                ) from None
-            await client.check_password(pwd)
-            return
+def _remove_session_sqlite(settings: Settings) -> None:
+    for suffix in (".session", ".session-journal"):
+        path: Path = settings.workdir / f"{settings.session_name}{suffix}"
+        if path.is_file():
+            path.unlink()
+            log.warning("Removed session file: %s", path)
 
 
 async def start_client(settings: Settings) -> Client:
+    """
+    Kurigram user auth: https://docs.kurigram.icu/start/auth/
+    Async equivalent of ``app.run(use_qr=True)`` — QR is printed in the console by Pyrogram.
+    """
+    print("got here")
+    if settings.reset_session:
+        log.warning("TELEGRAM_RESET_SESSION is set: deleting existing session files")
+        _remove_session_sqlite(settings)
+
     client = Client(
         settings.session_name,
         api_id=settings.api_id,
         api_hash=settings.api_hash,
         password=settings.telegram_2fa_password or None,
+        ipv6=settings.ipv6,
+        workdir=settings.workdir,
     )
-    client.load_plugins()
-    authorized = await client.connect()
 
     try:
-        if not authorized:
-            await authorize_qr_file_and_terminal(client, settings)
-
-        await client.invoke(raw.functions.updates.GetState())
-    except (Exception, KeyboardInterrupt):
-        await client.disconnect()
+        await client.start(use_qr=True)
+        print("client started")
+    except Exception:
+        log.exception(
+            "Telegram start(use_qr=True) failed. If you see Auth/KeyError errors, set "
+            "TELEGRAM_RESET_SESSION=1 once (or delete %s.session* in %s) and try again. "
+            "You can also try TELEGRAM_IPV6=1 if IPv4 to Telegram is blocked.",
+            settings.session_name,
+            settings.workdir,
+        )
         raise
 
-    client.me = await client.get_me()
-    await client.initialize()
     await client.send_message(
         "me",
         "MTProxy stats userbot session is active (kurigram/pyrogram).",

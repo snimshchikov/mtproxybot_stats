@@ -6,7 +6,8 @@ import logging
 from pyrogram import Client
 from pyrogram.types import Message
 
-from mtproxybot_stats.config import Settings
+from mtproxybot_stats.config import ProxySpec, Settings
+from mtproxybot_stats.parse_stats import parse_stats_message
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +31,17 @@ def _markup_has_button_text(message: Message, text: str) -> bool:
     return False
 
 
+def _is_stats_of(m: Message | None, proxy: ProxySpec) -> bool:
+    if not m or not m.text or "Stats for proxy" not in m.text:
+        return False
+    parsed = parse_stats_message(m.text)
+    return bool(parsed and proxy.matches(parsed.proxy_tag, parsed.endpoint))
+
+
+def _now() -> float:
+    return asyncio.get_running_loop().time()
+
+
 async def _wait_new_reply_keyboard_message(
     client: Client,
     settings: Settings,
@@ -37,8 +49,8 @@ async def _wait_new_reply_keyboard_message(
     timeout: float = 120,
 ) -> Message:
     bot = settings.mtproxy_bot
-    deadline = asyncio.get_event_loop().time() + timeout
-    while asyncio.get_event_loop().time() < deadline:
+    deadline = _now() + timeout
+    while _now() < deadline:
         async for m in client.get_chat_history(bot, limit=20):
             if m.id <= after_message_id:
                 break
@@ -52,8 +64,8 @@ async def _wait_until_stats_button(
     client: Client, settings: Settings, message_id: int, timeout: float = 120
 ) -> Message:
     bot = settings.mtproxy_bot
-    deadline = asyncio.get_event_loop().time() + timeout
-    while asyncio.get_event_loop().time() < deadline:
+    deadline = _now() + timeout
+    while _now() < deadline:
         m = await client.get_messages(bot, message_ids=message_id)
         if m and _markup_has_button_text(m, "Stats"):
             return m
@@ -64,54 +76,43 @@ async def _wait_until_stats_button(
 async def _wait_stats_payload(
     client: Client,
     settings: Settings,
+    proxy: ProxySpec,
     detail_message_id: int,
     timeout: float = 180,
 ) -> Message:
     bot = settings.mtproxy_bot
-    token = settings.stats_match_token
-    deadline = asyncio.get_event_loop().time() + timeout
-    while asyncio.get_event_loop().time() < deadline:
+    deadline = _now() + timeout
+    while _now() < deadline:
         m = await client.get_messages(bot, message_ids=detail_message_id)
-        if (
-            m
-            and m.text
-            and "Stats for proxy" in m.text
-            and "Daily stats:" in m.text
-            and token in m.text
-        ):
+        if _is_stats_of(m, proxy):
             return m
 
         async for m in client.get_chat_history(bot, limit=30):
             if m.id <= detail_message_id:
                 break
-            if (
-                m.text
-                and "Stats for proxy" in m.text
-                and "Daily stats:" in m.text
-                and token in m.text
-            ):
+            if _is_stats_of(m, proxy):
                 return m
 
         await asyncio.sleep(0.85)
 
-    raise TimeoutError("Stats text not received from MTProxybot")
+    raise TimeoutError(f"Stats text for {proxy.label!r} not received from MTProxybot")
 
 
-async def fetch_live_stats(client: Client, settings: Settings) -> Message:
+async def fetch_live_stats(
+    client: Client, settings: Settings, proxy: ProxySpec
+) -> Message:
     bot = settings.mtproxy_bot
     log.info("Sending /myproxies to @%s", bot)
     sent = await client.send_message(bot, "/myproxies")
 
     proxies_view = await _wait_new_reply_keyboard_message(client, settings, sent.id)
-    log.info("Choosing proxy button %r", settings.proxy_button_label)
-    await proxies_view.click(settings.proxy_button_label)
+    log.info("Choosing proxy button %r", proxy.label)
+    await proxies_view.click(proxy.label)
 
-    detail = await _wait_until_stats_button(
-        client, settings, proxies_view.id
-    )
+    detail = await _wait_until_stats_button(client, settings, proxies_view.id)
     log.info("Opening Stats")
     await detail.click("Stats")
 
-    stats_msg = await _wait_stats_payload(client, settings, detail.id)
-    log.info("Got stats message id=%s", stats_msg.id)
+    stats_msg = await _wait_stats_payload(client, settings, proxy, detail.id)
+    log.info("Got stats message id=%s for %r", stats_msg.id, proxy.label)
     return stats_msg
